@@ -1,0 +1,243 @@
+<?php
+session_start();
+
+$admin_password = 'root4230';
+$settings_file = 'settings.json';
+$tokens_file = 'verified_tokens.json';
+
+if (!file_exists($settings_file)) {
+    file_put_contents($settings_file, json_encode([
+        'bot_link' => 'https://t.me/ваш_бот',
+        'channel_link' => 'https://t.me/phuck_angel',
+        'warning_text' => '⚠️ При блокировке бота перейдите на этот сайт для получения актуальной ссылки. Сохраните сайт в закладки!'
+    ]));
+}
+
+function get_settings() {
+    global $settings_file;
+    return json_decode(file_get_contents($settings_file), true);
+}
+
+function save_settings($data) {
+    global $settings_file;
+    file_put_contents($settings_file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+}
+
+$settings = get_settings();
+$message = '';
+$error = '';
+
+// Админ-логика
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (isset($_POST['admin_login'])) {
+        if ($_POST['password'] === $admin_password) {
+            $_SESSION['admin_logged'] = true;
+            $message = '✅ Вход выполнен';
+        } else {
+            $error = '❌ Неверный пароль';
+        }
+    } elseif (isset($_POST['save_settings']) && isset($_SESSION['admin_logged'])) {
+        save_settings([
+            'bot_link' => $_POST['bot_link'],
+            'channel_link' => $_POST['channel_link'],
+            'warning_text' => $_POST['warning_text']
+        ]);
+        $message = '✅ Настройки сохранены';
+        $settings = get_settings();
+    } elseif (isset($_POST['verify_captcha'])) {
+        $selected = $_POST['captcha_selected'] ?? '';
+        $correct = $_SESSION['captcha_correct'] ?? '';
+        
+        if ($selected === $correct) {
+            $token = bin2hex(random_bytes(16));
+            $_SESSION['verified'] = true;
+            $_SESSION['user_token'] = $token;
+            
+            $tokens = json_decode(file_get_contents($tokens_file), true) ?: [];
+            $tokens[$token] = time() + 86400;
+            file_put_contents($tokens_file, json_encode($tokens));
+            
+            $message = '✅ Проверка пройдена! Теперь вы можете перейти в бота.';
+        } else {
+            $error = '❌ Неверно. Попробуйте снова.';
+            unset($_SESSION['captcha_correct']);
+        }
+    }
+}
+
+if (isset($_GET['logout']) && isset($_SESSION['admin_logged'])) {
+    unset($_SESSION['admin_logged']);
+    header('Location: /');
+    exit;
+}
+
+// Генерация капчи
+$emojis = ['🐱', '🐶', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵'];
+$correct_emoji = $emojis[array_rand($emojis)];
+shuffle($emojis);
+$captcha_items = array_slice($emojis, 0, 6);
+$_SESSION['captcha_correct'] = $correct_emoji;
+?>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Solomka VPN | Актуальный бот</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0a0e27 0%, #0f1235 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .card {
+            max-width: 500px;
+            width: 100%;
+            background: rgba(255,255,255,0.05);
+            backdrop-filter: blur(12px);
+            border-radius: 48px;
+            padding: 40px 32px;
+            text-align: center;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .logo { font-size: 56px; margin-bottom: 16px; }
+        .title { font-size: 28px; font-weight: 700; background: linear-gradient(135deg, #fff, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; margin-bottom: 24px; }
+        .captcha-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 24px 0; }
+        .captcha-item { background: rgba(255,255,255,0.1); border-radius: 20px; padding: 16px; font-size: 32px; text-align: center; cursor: pointer; transition: all 0.2s; border: 2px solid transparent; }
+        .captcha-item.selected { background: #7c3aed; border-color: #a78bfa; transform: scale(1.02); }
+        .captcha-question { font-size: 18px; margin-bottom: 16px; color: #cbd5e1; }
+        .buttons { display: flex; flex-direction: column; gap: 14px; margin-top: 24px; }
+        .btn { display: block; padding: 16px; border-radius: 48px; text-decoration: none; font-weight: 600; font-size: 18px; text-align: center; transition: transform 0.2s; }
+        .btn-bot { background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; }
+        .btn-channel { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+        .warning-text { background: rgba(245,158,11,0.15); border-radius: 20px; padding: 16px; margin: 20px 0; font-size: 13px; color: #fcd34d; text-align: left; }
+        .success-text { background: rgba(34,197,94,0.15); color: #22c55e; padding: 14px; border-radius: 20px; margin-bottom: 20px; }
+        .error-text { background: rgba(239,68,68,0.15); color: #ef4444; padding: 14px; border-radius: 20px; margin-bottom: 20px; }
+        .admin-icon {
+            position: fixed; bottom: 20px; right: 20px;
+            background: rgba(255,255,255,0.1);
+            width: 48px; height: 48px;
+            border-radius: 30px;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; font-size: 22px;
+            text-decoration: none; color: #94a3b8;
+        }
+        .admin-modal {
+            display: none;
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            backdrop-filter: blur(4px);
+            align-items: center; justify-content: center;
+            z-index: 200;
+        }
+        .admin-modal.active { display: flex; }
+        .admin-modal-content {
+            background: #1e1e3a;
+            border-radius: 32px;
+            padding: 32px;
+            max-width: 400px;
+            width: 90%;
+        }
+        .admin-modal-content input, .admin-modal-content textarea {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 12px;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 16px;
+            color: white;
+        }
+        .admin-modal-content button {
+            width: 100%;
+            padding: 12px;
+            background: linear-gradient(135deg, #7c3aed, #5b21b6);
+            border: none;
+            border-radius: 40px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .footer { margin-top: 24px; font-size: 11px; color: #475569; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="logo">🚀</div>
+    <div class="title">Solomka VPN</div>
+
+    <?php if ($message): ?><div class="success-text"><?php echo htmlspecialchars($message); ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="error-text"><?php echo htmlspecialchars($error); ?></div><?php endif; ?>
+
+    <?php if (isset($_SESSION['verified'])): ?>
+        <div class="warning-text"><?php echo nl2br(htmlspecialchars($settings['warning_text'])); ?></div>
+        <div class="buttons">
+            <a href="<?php echo htmlspecialchars($settings['bot_link']); ?>" class="btn btn-bot" target="_blank">🤖 Перейти в бота</a>
+            <a href="<?php echo htmlspecialchars($settings['channel_link']); ?>" class="btn btn-channel" target="_blank">📢 Telegram канал</a>
+        </div>
+    <?php else: ?>
+        <div class="captcha-section">
+            <div class="captcha-question">👆 Нажмите на эмодзи: <strong style="font-size: 32px;"><?php echo $correct_emoji; ?></strong></div>
+            <form method="post" id="captchaForm">
+                <div class="captcha-grid" id="captchaGrid">
+                    <?php foreach ($captcha_items as $emoji): ?>
+                        <div class="captcha-item" data-emoji="<?php echo $emoji; ?>"><?php echo $emoji; ?></div>
+                    <?php endforeach; ?>
+                </div>
+                <input type="hidden" name="captcha_selected" id="captcha_selected" value="">
+                <button type="submit" name="verify_captcha" style="display: none;" id="submitBtn"></button>
+            </form>
+        </div>
+    <?php endif; ?>
+    <div class="footer">© 2026 Solomka VPN</div>
+</div>
+
+<a href="#" class="admin-icon" id="adminIcon">⚙️</a>
+<div class="admin-modal" id="adminModal">
+    <div class="admin-modal-content">
+        <h3>👑 Админ панель</h3>
+        <?php if (isset($_SESSION['admin_logged'])): ?>
+            <form method="post">
+                <input type="text" name="bot_link" value="<?php echo htmlspecialchars($settings['bot_link']); ?>" placeholder="Ссылка на бота" required>
+                <input type="text" name="channel_link" value="<?php echo htmlspecialchars($settings['channel_link']); ?>" placeholder="Ссылка на Telegram канал" required>
+                <textarea name="warning_text" rows="3"><?php echo htmlspecialchars($settings['warning_text']); ?></textarea>
+                <button type="submit" name="save_settings">💾 Сохранить</button>
+            </form>
+            <div style="margin-top:16px;"><a href="?logout=1" style="color:#ef4444;">🚪 Выйти</a></div>
+        <?php else: ?>
+            <form method="post">
+                <input type="password" name="password" placeholder="Пароль" required>
+                <button type="submit" name="admin_login">🔐 Войти</button>
+            </form>
+        <?php endif; ?>
+        <div class="close-admin" style="margin-top:16px; cursor:pointer; color:#64748b;" onclick="closeAdminModal()">✖️ Закрыть</div>
+    </div>
+</div>
+
+<script>
+    let selectedEmoji = null;
+    const items = document.querySelectorAll('.captcha-item');
+    const hiddenInput = document.getElementById('captcha_selected');
+    const submitBtn = document.getElementById('submitBtn');
+    items.forEach(item => {
+        item.addEventListener('click', () => {
+            items.forEach(i => i.classList.remove('selected'));
+            item.classList.add('selected');
+            selectedEmoji = item.getAttribute('data-emoji');
+            hiddenInput.value = selectedEmoji;
+            submitBtn.click();
+        });
+    });
+    const adminIcon = document.getElementById('adminIcon');
+    const adminModal = document.getElementById('adminModal');
+    adminIcon.addEventListener('click', (e) => { e.preventDefault(); adminModal.classList.add('active'); });
+    function closeAdminModal() { adminModal.classList.remove('active'); }
+    window.onclick = function(event) { if (event.target === adminModal) closeAdminModal(); }
+</script>
+</body>
+</html>
